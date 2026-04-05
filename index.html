@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zavis Growth OS — Marketing Command Center</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: #0a0a0a; color: #e8e8e8; }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #0d0d0d; }
+    ::-webkit-scrollbar-thumb { background: #2a2a2a; }
+    ::-webkit-scrollbar-thumb:hover { background: #333; }
+    @keyframes dashFlow { to { stroke-dashoffset: -30; } }
+    .edge-flow { animation: dashFlow 2.5s linear infinite; }
+    @keyframes pulseDot { 0%,100%{opacity:1} 50%{opacity:0.2} }
+    .pulse { animation: pulseDot 2s ease-in-out infinite; }
+    @keyframes fadeSlide { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+    .fade-in { animation: fadeSlide 0.25s ease forwards; }
+    .node-drag { cursor: grab; }
+    .node-drag:active { cursor: grabbing; }
+    button { font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useCallback, useRef, useEffect } = React;
+
+// ─── THEME ────────────────────────────────────────────────────────────────────
+const T = {
+  bg: '#0a0a0a', card: '#111111', border: '#1f1f1f', borderMid: '#2a2a2a',
+  text: '#e8e8e8', muted: '#888', dim: '#444', ghost: '#222',
+  green: '#006828', greenBright: '#00a844', greenDim: '#052e16',
+  gold: '#d4a843', goldDim: '#2a1f05',
+  blue: '#1d4ed8', blueDim: '#0c1535',
+  purple: '#7c3aed', purpleDim: '#1e0a3c',
+  red: '#dc2626', redDim: '#1f0505',
+  orange: '#ea580c', orangeDim: '#1f0a04',
+};
+
+const NODE_COLORS = {
+  channel:  { border: '#1d4ed8', bg: '#0c1535', text: '#60a5fa' },
+  entry:    { border: '#7c3aed', bg: '#1e0a3c', text: '#a78bfa' },
+  funnel:   { border: '#006828', bg: '#0a1f0f', text: '#4ade80' },
+  close:    { border: '#d4a843', bg: '#2a1f05', text: '#fbbf24' },
+  retarget: { border: '#dc2626', bg: '#1f0505', text: '#f87171' },
+};
+
+const STATUS_STYLE = {
+  'NEEDED':           { bg:'#450a0a', text:'#f87171',  border:'#991b1b' },
+  'READY TO BUILD':   { bg:'#172554', text:'#60a5fa',  border:'#1d4ed8' },
+  'PARTIAL':          { bg:'#422006', text:'#fbbf24',  border:'#b45309' },
+  'BLOCKED':          { bg:'#431407', text:'#fb923c',  border:'#c2410c' },
+  'CONFIRM':          { bg:'#1e1b4b', text:'#a5b4fc',  border:'#4338ca' },
+  'PLANNED':          { bg:'#1a1a1a', text:'#6b7280',  border:'#374151' },
+  'RUNNING':          { bg:'#052e16', text:'#4ade80',  border:'#166534' },
+  'WINNER':           { bg:'#2a1f05', text:'#fbbf24',  border:'#b45309' },
+  'PAUSED':           { bg:'#450a0a', text:'#f87171',  border:'#991b1b' },
+  'SETUP NEEDED':     { bg:'#431407', text:'#fb923c',  border:'#c2410c' },
+  'PIXEL NEEDED':     { bg:'#431407', text:'#fb923c',  border:'#c2410c' },
+  'NOT STARTED':      { bg:'#450a0a', text:'#f87171',  border:'#991b1b' },
+  'COMPLETED':        { bg:'#052e16', text:'#4ade80',  border:'#166534' },
+  'IN PROGRESS':      { bg:'#422006', text:'#fb923c',  border:'#9a3412' },
+  'READY WHEN SCRAPING COMPLETES': { bg:'#172554', text:'#60a5fa', border:'#1d4ed8' },
+};
+
+const PRIORITY_STYLE = {
+  P1: { color: '#dc2626', border: '#dc2626' },
+  P2: { color: '#d4a843', border: '#d4a843' },
+  P3: { color: '#4b5563', border: '#4b5563' },
+};
+
+// ─── DATA ─────────────────────────────────────────────────────────────────────
+const NAV_ITEMS = [
+  { id:'funnel',   label:'Funnel Map',    icon:'⬡' },
+  { id:'email',    label:'Cold Email',    icon:'✉' },
+  { id:'google',   label:'Google Ads',    icon:'G' },
+  { id:'youtube',  label:'YouTube Ads',   icon:'▶' },
+  { id:'linkedin', label:'LinkedIn Ads',  icon:'in' },
+  { id:'meta',     label:'Meta Ads',      icon:'f' },
+  { id:'assets',   label:'Assets Hub',    icon:'◈' },
+  { id:'omni',     label:'Omnichannel',   icon:'⟳' },
+];
+
+const FUNNEL_NODES = [
+  { id:'ch-email',   type:'channel',  x:60,   y:100, w:160, h:52, label:'Cold Email',        sub:'99,520 DHA contacts' },
+  { id:'ch-google',  type:'channel',  x:60,   y:190, w:160, h:52, label:'Google Search',     sub:'Intent-based' },
+  { id:'ch-youtube', type:'channel',  x:60,   y:280, w:160, h:52, label:'YouTube Ads',       sub:'Awareness + trust' },
+  { id:'ch-linkedin',type:'channel',  x:60,   y:370, w:160, h:52, label:'LinkedIn Ads',      sub:'B2B precision' },
+  { id:'ch-meta',    type:'channel',  x:60,   y:460, w:160, h:52, label:'Meta Ads',          sub:'Retargeting only' },
+  { id:'en-reply',   type:'entry',    x:300,  y:70,  w:155, h:52, label:'Reply to Email',    sub:'Tier 2 / 3' },
+  { id:'en-book',    type:'entry',    x:300,  y:155, w:155, h:52, label:'Direct Book',       sub:'Tier 1 — Calendly' },
+  { id:'en-resource',type:'entry',    x:300,  y:240, w:155, h:52, label:'Resource Download', sub:'All tiers — lead magnet' },
+  { id:'en-landing', type:'entry',    x:300,  y:325, w:155, h:52, label:'Landing Page',      sub:'3 segment variants' },
+  { id:'en-leadgen', type:'entry',    x:300,  y:410, w:155, h:52, label:'Lead Gen Form',     sub:'LinkedIn only' },
+  { id:'fn-qual',    type:'funnel',   x:545,  y:110, w:150, h:52, label:'Qualified Lead',    sub:'Segment identified' },
+  { id:'fn-nurture', type:'funnel',   x:545,  y:310, w:150, h:52, label:'Nurture Sequence',  sub:'14-day drip' },
+  { id:'fn-booked',  type:'funnel',   x:760,  y:210, w:150, h:52, label:'Demo Booked',       sub:'15+15+15 min' },
+  { id:'fn-done',    type:'funnel',   x:960,  y:210, w:150, h:52, label:'Demo Done',         sub:'Recorded + scored' },
+  { id:'cl-proposal',type:'close',   x:1135, y:210, w:140, h:52, label:'Proposal',          sub:'Same day' },
+  { id:'cl-contract',type:'close',   x:1295, y:210, w:140, h:52, label:'Contract Signed',   sub:'DocuSign' },
+  { id:'cl-onboard', type:'close',   x:1455, y:210, w:140, h:52, label:'Onboarded ✓',       sub:'Customer' },
+  { id:'re-pixel',   type:'retarget', x:300,  y:580, w:170, h:52, label:'Pixel Stack',       sub:'GTM → GA4/Google/Meta/LI' },
+  { id:'re-pool',    type:'retarget', x:540,  y:580, w:150, h:52, label:'Retargeting Pool',  sub:'All visitors tagged' },
+  { id:'re-match',   type:'retarget', x:755,  y:580, w:160, h:52, label:'Customer Match',    sub:'20–40k matched profiles' },
+  { id:'re-lal',     type:'retarget', x:980,  y:580, w:155, h:52, label:'Lookalike Audiences', sub:'Scaled reach' },
+];
+
+const FUNNEL_EDGES = [
+  {from:'ch-email',  to:'en-reply'},   {from:'ch-email',  to:'en-book'},
+  {from:'ch-email',  to:'en-resource'},{from:'ch-email',  to:'en-landing'},
+  {from:'ch-google', to:'en-landing'}, {from:'ch-youtube',to:'en-landing'},
+  {from:'ch-youtube',to:'re-pool'},    {from:'ch-linkedin',to:'en-leadgen'},
+  {from:'ch-linkedin',to:'en-landing'},{from:'ch-meta',   to:'en-landing'},
+  {from:'en-reply',  to:'fn-qual'},    {from:'en-book',   to:'fn-booked'},
+  {from:'en-resource',to:'fn-nurture'},{from:'en-landing',to:'fn-qual'},
+  {from:'en-leadgen',to:'fn-qual'},    {from:'fn-qual',   to:'fn-booked'},
+  {from:'fn-nurture',to:'fn-booked'},  {from:'fn-booked', to:'fn-done'},
+  {from:'fn-done',   to:'cl-proposal'},{from:'cl-proposal',to:'cl-contract'},
+  {from:'cl-contract',to:'cl-onboard'},{from:'en-landing',to:'re-pixel'},
+  {from:'re-pixel',  to:'re-pool'},    {from:'re-pool',   to:'re-match'},
+  {from:'re-match',  to:'re-lal'},     {from:'re-lal',    to:'ch-youtube'},
+  {from:'re-lal',    to:'ch-linkedin'},{from:'re-lal',    to:'ch-meta'},
+];
+
+const AB_TIERS = [
+  { tier:'Tier 1', desc:'Clinic owners · Medical Directors' },
+  { tier:'Tier 2', desc:'Consultants · Specialists' },
+  { tier:'Tier 3', desc:'GPs · Allied Health' },
+];
+const AB_MECHANICS = ['Direct Book','Reply-Based','Resource DL','Landing Page'];
+
+const SEQUENCES = [
+  { id:'A', name:'Sequence A — Problem-led', steps:[
+    {day:0, type:'Cold intro', status:'NEEDED', words:120},
+    {day:3, type:'Follow-up', status:'NEEDED', words:80},
+    {day:9, type:'Objection handle', status:'NEEDED', words:100},
+    {day:14,type:'Breakup', status:'NEEDED', words:60},
+  ]},
+  { id:'B', name:'Sequence B — Social proof-led', steps:[
+    {day:0, type:'Cold intro', status:'NEEDED', words:130},
+    {day:3, type:'Case study drop', status:'NEEDED', words:150},
+    {day:9, type:'Follow-up', status:'NEEDED', words:80},
+    {day:14,type:'Breakup', status:'NEEDED', words:60},
+  ]},
+  { id:'C', name:'Sequence C — Direct ask', steps:[
+    {day:0, type:'Cold intro', status:'NEEDED', words:80},
+    {day:3, type:'Follow-up', status:'NEEDED', words:60},
+    {day:9, type:'Follow-up 2', status:'NEEDED', words:60},
+    {day:14,type:'Breakup', status:'NEEDED', words:50},
+  ]},
+];
+
+const EMAIL_ASSETS = [
+  {name:'Sending domains (3–5)',      type:'Infrastructure', status:'NEEDED',         priority:'P1', notes:'Never use zavis.ai — dedicated sending domains only'},
+  {name:'DNS: SPF / DKIM / DMARC',   type:'Infrastructure', status:'NEEDED',         priority:'P1', notes:'Per domain — prevents spam classification'},
+  {name:'Mailboxes (2 per domain)',   type:'Infrastructure', status:'NEEDED',         priority:'P1', notes:'Google Workspace or M365 recommended'},
+  {name:'Gmail warming accounts',    type:'Infrastructure', status:'NEEDED',         priority:'P1', notes:'20–30 existing Gmail accounts + App Passwords'},
+  {name:'Mailbox warming script',    type:'Code',           status:'READY TO BUILD', priority:'P1', notes:'Node.js — ramp 5→40/day over 4 weeks'},
+  {name:'Sending + rotation script', type:'Code',           status:'READY TO BUILD', priority:'P1', notes:'Node.js + SQLite, bounce handling, A/B variant tracking'},
+  {name:'Sequence A copy (4 emails)',type:'Copy',           status:'NEEDED',         priority:'P1', notes:'Problem-led — 4 steps over 14 days'},
+  {name:'Sequence B copy (4 emails)',type:'Copy',           status:'NEEDED',         priority:'P1', notes:'Social proof-led — case study + testimonials'},
+  {name:'Sequence C copy (4 emails)',type:'Copy',           status:'NEEDED',         priority:'P1', notes:'Direct ask — short, no fluff'},
+  {name:'Resource / lead magnet',    type:'Content',        status:'NEEDED',         priority:'P2', notes:'UAE specialty benchmarks — powered by DHA data'},
+  {name:'Calendly booking page',     type:'Tool',           status:'NEEDED',         priority:'P1', notes:'15-min demo slot · confirmation + reminder automation'},
+  {name:'UTM framework doc',         type:'Tracking',       status:'NEEDED',         priority:'P1', notes:'Standardized UTM tags across all channels'},
+];
+
+const GOOGLE_ASSETS = [
+  {name:'Google Ads account',           type:'Infrastructure', status:'CONFIRM',       priority:'P1', notes:'Confirm if exists + access'},
+  {name:'Conversion tracking (GTM)',    type:'Tracking',       status:'PARTIAL',       priority:'P1', notes:'Needs audit — fire on demo booked + form submit'},
+  {name:'Search ad copy (3 variants)',  type:'Copy',           status:'NEEDED',        priority:'P1', notes:'Per ad group: headline × 3, description × 2'},
+  {name:'Landing pages (3 segments)',   type:'Creative',       status:'NEEDED',        priority:'P1', notes:'Clinics / Consultants / GPs — 1 CTA each'},
+  {name:'Remarketing audience lists',   type:'Infrastructure', status:'NEEDED',        priority:'P1', notes:'Building when pixel deployed — 30/60/90d windows'},
+  {name:'Customer Match list',          type:'Infrastructure', status:'READY TO BUILD',priority:'P1', notes:'Export DHA CSV → upload when scraping completes'},
+  {name:'Similar Audiences',            type:'Infrastructure', status:'BLOCKED',       priority:'P2', notes:'Needs 1000+ Customer Match records first'},
+  {name:'Keyword research doc',         type:'Copy',           status:'NEEDED',        priority:'P2', notes:'patient mgmt UAE, clinic software Dubai, DHA EMR…'},
+  {name:'Negative keyword list',        type:'Copy',           status:'NEEDED',        priority:'P2', notes:'Exclude irrelevant intent — jobs, B2C, student etc.'},
+];
+
+const YOUTUBE_ASSETS = [
+  {name:'Video script (60–90s)',           type:'Copy',          status:'NEEDED',         priority:'P1', notes:'Problem → solution → CTA — hook in first 5s'},
+  {name:'Video production',               type:'Creative',      status:'NEEDED',         priority:'P1', notes:'In-stream skippable format'},
+  {name:'Thumbnail A/B (2 variants)',     type:'Creative',      status:'NEEDED',         priority:'P2', notes:'1280×720px — test text overlay vs clean'},
+  {name:'Bumper ad (6s)',                 type:'Creative',      status:'NEEDED',         priority:'P3', notes:'Retargeting boost — brand reminder'},
+  {name:'YouTube channel',               type:'Infrastructure', status:'CONFIRM',        priority:'P1', notes:'Confirm setup + branding'},
+  {name:'Audience: Healthcare DMs UAE',  type:'Infrastructure', status:'SETUP NEEDED',   priority:'P1', notes:'Job title + interest + affinity targeting'},
+  {name:'Customer Match (email list)',   type:'Infrastructure', status:'READY TO BUILD', priority:'P1', notes:'Upload DHA emails → match against YT signed-in users'},
+  {name:'Remarketing (zavis.ai visitors)',type:'Infrastructure', status:'PIXEL NEEDED',   priority:'P1', notes:'Tag all site visitors — 30d window'},
+  {name:'End screen CTA',                type:'Creative',      status:'NEEDED',         priority:'P2', notes:'Book demo card at :55–:60 mark'},
+];
+
+const LINKEDIN_ASSETS = [
+  {name:'LinkedIn Campaign Manager',       type:'Infrastructure', status:'CONFIRM',       priority:'P1', notes:'Confirm account exists + billing'},
+  {name:'LinkedIn Insight Tag (GTM)',      type:'Infrastructure', status:'NEEDED',        priority:'P1', notes:'Add via GTM on all zavis.ai pages'},
+  {name:'Contact list CSV',               type:'Infrastructure', status:'READY TO BUILD',priority:'P1', notes:'From DHA enriched data — email + name + company'},
+  {name:'Company list CSV',               type:'Infrastructure', status:'READY TO BUILD',priority:'P1', notes:'Facility names from DHA — LinkedIn company targeting'},
+  {name:'Sponsored content copy (3×)',    type:'Copy',           status:'NEEDED',        priority:'P1', notes:'Thought leadership angle — problem framing'},
+  {name:'Single image creative (1200×627)',type:'Creative',      status:'NEEDED',        priority:'P1', notes:'A/B 2 variants — test stat vs visual hook'},
+  {name:'Lead Gen Form copy',             type:'Copy',           status:'NEEDED',        priority:'P1', notes:'UAE Healthcare Benchmark Report — DHA-backed'},
+  {name:'Lead magnet / benchmark report', type:'Content',        status:'NEEDED',        priority:'P2', notes:'High credibility — built from 99k DHA dataset'},
+  {name:'Audience: Clinic Owners UAE',    type:'Infrastructure', status:'SETUP NEEDED',  priority:'P1', notes:'Job title + seniority + company size + UAE country'},
+];
+
+const META_ASSETS = [
+  {name:'Meta Business Manager',           type:'Infrastructure', status:'CONFIRM',       priority:'P1', notes:'Confirm account + pixel setup'},
+  {name:'Meta Pixel (via GTM)',            type:'Infrastructure', status:'NEEDED',        priority:'P1', notes:'Required before any Meta retargeting campaigns'},
+  {name:'Custom Audience: website visitors',type:'Infrastructure',status:'BLOCKED',       priority:'P1', notes:'Blocked — pixel must be deployed first'},
+  {name:'Custom Audience: DHA email list', type:'Infrastructure', status:'READY TO BUILD',priority:'P1', notes:'Upload DHA CSV → match against FB/IG users'},
+  {name:'Lookalike 1% (UAE, email list)',  type:'Infrastructure', status:'BLOCKED',       priority:'P2', notes:'Needs custom audience with 1k+ matches first'},
+  {name:'Lookalike 1% (UAE, converters)', type:'Infrastructure', status:'BLOCKED',       priority:'P2', notes:'Needs 50+ closed deals as seed audience'},
+  {name:'Feed creative (1080×1080)',       type:'Creative',       status:'NEEDED',        priority:'P1', notes:'A/B 2 variants — retargeting copy only'},
+  {name:'Story creative (1080×1920)',      type:'Creative',       status:'NEEDED',        priority:'P2', notes:'IG Stories placement'},
+  {name:'Retargeting copy (3 variants)',   type:'Copy',           status:'NEEDED',        priority:'P1', notes:'Bottom-of-funnel — they already know Zavis'},
+  {name:'Frequency cap config',           type:'Infrastructure', status:'SETUP NEEDED',  priority:'P2', notes:'Max 3 impressions/week per user'},
+];
+
+const ALL_ASSETS = [
+  ...EMAIL_ASSETS.map(a=>({...a, channel:'Cold Email'})),
+  ...GOOGLE_ASSETS.map(a=>({...a, channel:'Google Ads'})),
+  ...YOUTUBE_ASSETS.map(a=>({...a, channel:'YouTube'})),
+  ...LINKEDIN_ASSETS.map(a=>({...a, channel:'LinkedIn'})),
+  ...META_ASSETS.map(a=>({...a, channel:'Meta Ads'})),
+];
+
+const TOUCHPOINTS = [
+  {day:0,  channel:'Cold Email', touch:'Seq A/B/C Step 1 — A/B testing all 4 CTA mechanics', goal:'First touch'},
+  {day:1,  channel:'LinkedIn',   touch:'Sponsored content appears in feed', goal:'Brand awareness'},
+  {day:2,  channel:'Google',     touch:'Search retargeting ad (if visited zavis.ai)', goal:'Stay top of mind'},
+  {day:3,  channel:'Cold Email', touch:'Seq A/B/C Step 2 — follow-up', goal:'Re-engage'},
+  {day:5,  channel:'YouTube',    touch:'In-stream ad (Customer Match from email list)', goal:'Trust building'},
+  {day:7,  channel:'Meta',       touch:'Feed retargeting ad (site visitor custom audience)', goal:'Soft reminder'},
+  {day:9,  channel:'Cold Email', touch:'Seq A/B/C Step 3 — objection handle', goal:'Overcome friction'},
+  {day:14, channel:'Cold Email', touch:'Seq A/B/C Step 4 — breakup email', goal:'Final push'},
+  {day:15, channel:'All channels',touch:'Frequency reduced across all channels', goal:'Prevent fatigue'},
+];
+
+// ─── SHARED COMPONENTS ────────────────────────────────────────────────────────
+const StatusBadge = ({status}) => {
+  const s = STATUS_STYLE[status] || STATUS_STYLE['PLANNED'];
+  return (
+    <span style={{background:s.bg,color:s.text,border:`1px solid ${s.border}`,
+      fontSize:'10px',padding:'2px 7px',fontFamily:'IBM Plex Mono, monospace',
+      fontWeight:600,letterSpacing:'0.04em',whiteSpace:'nowrap',borderRadius:'2px'}}>
+      {status}
+    </span>
+  );
+};
+
+const PBadge = ({p}) => {
+  const s = PRIORITY_STYLE[p] || {};
+  return (
+    <span style={{background:'transparent',color:s.color||'#555',border:`1px solid ${s.border||'#333'}`,
+      fontSize:'10px',padding:'2px 6px',fontFamily:'IBM Plex Mono, monospace',fontWeight:700,borderRadius:'2px'}}>
+      {p}
+    </span>
+  );
+};
+
+const SectionTitle = ({title, sub}) => (
+  <div style={{marginBottom:14}}>
+    <div style={{fontSize:'11px',fontWeight:700,color:'#555',letterSpacing:'0.1em',textTransform:'uppercase',
+      fontFamily:'IBM Plex Mono, monospace',borderLeft:'2px solid #006828',paddingLeft:8}}>{title}</div>
+    {sub && <div style={{fontSize:'11px',color:'#333',marginTop:4,paddingLeft:10}}>{sub}</div>}
+  </div>
+);
+
+const Stat = ({label, value, sub, accent}) => (
+  <div style={{background:T.card,border:`1px solid ${T.border}`,borderTop:`2px solid ${accent||T.green}`,
+    padding:'14px 16px',flex:1,minWidth:0}}>
+    <div style={{fontSize:'10px',color:'#444',letterSpacing:'0.07em',textTransform:'uppercase',marginBottom:6,fontFamily:'IBM Plex Mono, monospace'}}>{label}</div>
+    <div style={{fontSize:'18px',fontFamily:'IBM Plex Mono, monospace',fontWeight:600,color:accent||T.green,lineHeight:1}}>{value}</div>
+    {sub && <div style={{fontSize:'10px',color:'#333',marginTop:5}}>{sub}</div>}
+  </div>
+);
+
+const AssetTable = ({assets, showChannel}) => (
+  <div style={{overflowX:'auto'}}>
+    <table style={{width:'100%',borderCollapse:'collapse',fontSize:'12px'}}>
+      <thead>
+        <tr style={{borderBottom:`1px solid ${T.border}`}}>
+          {showChannel && <th style={{textAlign:'left',padding:'8px 14px',color:'#333',fontSize:'10px',letterSpacing:'0.06em',fontFamily:'IBM Plex Mono, monospace',fontWeight:600}}>CHANNEL</th>}
+          <th style={{textAlign:'left',padding:'8px 14px',color:'#333',fontSize:'10px',letterSpacing:'0.06em',fontFamily:'IBM Plex Mono, monospace',fontWeight:600}}>ASSET</th>
+          <th style={{textAlign:'left',padding:'8px 14px',color:'#333',fontSize:'10px',letterSpacing:'0.06em',fontFamily:'IBM Plex Mono, monospace',fontWeight:600}}>TYPE</th>
+          <th style={{textAlign:'left',padding:'8px 14px',color:'#333',fontSize:'10px',letterSpacing:'0.06em',fontFamily:'IBM Plex Mono, monospace',fontWeight:600}}>STATUS</th>
+          <th style={{textAlign:'left',padding:'8px 14px',color:'#333',fontSize:'10px',letterSpacing:'0.06em',fontFamily:'IBM Plex Mono, monospace',fontWeight:600}}>PRI</th>
+          <th style={{textAlign:'left',padding:'8px 14px',color:'#333',fontSize:'10px',letterSpacing:'0.06em',fontFamily:'IBM Plex Mono, monospace',fontWeight:600}}>NOTES</th>
+        </tr>
+      </thead>
+      <tbody>
+        {assets.map((a,i) => (
+          <tr key={i} style={{borderBottom:`1px solid #141414`,background:i%2===0?'transparent':'#0c0c0c',
+            transition:'background 0.1s'}}
+            onMouseEnter={e=>e.currentTarget.style.background='#141414'}
+            onMouseLeave={e=>e.currentTarget.style.background=i%2===0?'transparent':'#0c0c0c'}>
+            {showChannel && <td style={{padding:'9px 14px',color:'#555',fontFamily:'IBM Plex Mono, monospace',fontSize:'10px'}}>{a.channel}</td>}
+            <td style={{padding:'9px 14px',color:'#ccc',fontWeight:500}}>{a.name}</td>
+            <td style={{padding:'9px 14px',color:'#444',fontSize:'11px'}}>{a.type}</td>
+            <td style={{padding:'9px 14px'}}><StatusBadge status={a.status}/></td>
+            <td style={{padding:'9px 14px'}}><PBadge p={a.priority}/></td>
+            <td style={{padding:'9px 14px',color:'#444',fontSize:'11px',lineHeight:1.4}}>{a.notes}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
+// ─── FUNNEL MAP ───────────────────────────────────────────────────────────────
+const FunnelMap = () => {
+  const [nodes, setNodes] = useState(FUNNEL_NODES);
+  const [selectedId, setSelectedId] = useState(null);
+  const [drag, setDrag] = useState(null);
+  const [pan, setPan] = useState({x:16, y:16});
+  const [zoom, setZoom] = useState(0.65);
+  const [panning, setPanning] = useState(false);
+  const [panStart, setPanStart] = useState(null);
+  const svgRef = useRef(null);
+
+  const ctr = (n) => ({x: n.x + n.w/2, y: n.y + n.h/2});
+
+  const bezier = (fromId, toId) => {
+    const n1 = nodes.find(n=>n.id===fromId);
+    const n2 = nodes.find(n=>n.id===toId);
+    if (!n1||!n2) return '';
+    const sx = n1.x+n1.w, sy = ctr(n1).y;
+    const tx = n2.x,       ty = ctr(n2).y;
+    const dx = Math.abs(tx-sx)*0.45;
+    return `M${sx},${sy} C${sx+dx},${sy} ${tx-dx},${ty} ${tx},${ty}`;
+  };
+
+  const onNodeMouseDown = (e, id) => {
+    e.stopPropagation();
+    const rect = svgRef.current.getBoundingClientRect();
+    const node = nodes.find(n=>n.id===id);
+    setDrag({id, ox:(e.clientX-rect.left-pan.x)/zoom-node.x, oy:(e.clientY-rect.top-pan.y)/zoom-node.y});
+    setSelectedId(id===selectedId?id:id);
+  };
+
+  const onSvgMouseDown = (e) => {
+    if (e.target===svgRef.current || e.target.dataset?.bg) {
+      setPanning(true);
+      setPanStart({x:e.clientX-pan.x, y:e.clientY-pan.y});
+    }
+  };
+
+  const onMouseMove = (e) => {
+    if (drag) {
+      const rect = svgRef.current.getBoundingClientRect();
+      const mx = (e.clientX-rect.left-pan.x)/zoom;
+      const my = (e.clientY-rect.top-pan.y)/zoom;
+      setNodes(prev=>prev.map(n=>n.id===drag.id?{...n,x:mx-drag.ox,y:my-drag.oy}:n));
+    } else if (panning && panStart) {
+      setPan({x:e.clientX-panStart.x, y:e.clientY-panStart.y});
+    }
+  };
+
+  const onMouseUp = () => { setDrag(null); setPanning(false); setPanStart(null); };
+  const onWheel = (e) => { e.preventDefault(); setZoom(z=>Math.max(0.3,Math.min(2.5,z*(e.deltaY>0?0.9:1.1)))); };
+
+  const selected = nodes.find(n=>n.id===selectedId);
+
+  const edgeColor = (e) => {
+    if (e.from.startsWith('re-')||e.to.startsWith('re-')) return {base:'#dc262630',flow:'#dc2626'};
+    if (e.from.startsWith('cl-')||e.to.startsWith('cl-')||e.from==='fn-done') return {base:'#d4a84330',flow:'#d4a843'};
+    return {base:'#006828a0', flow:'#00a844'};
+  };
+
+  return (
+    <div style={{display:'flex',height:'calc(100vh - 48px)',background:T.bg}}>
+      <div style={{flex:1,position:'relative',overflow:'hidden'}}>
+        {/* Legend */}
+        <div style={{position:'absolute',top:12,left:12,zIndex:10,display:'flex',gap:10,
+          background:'#0d0d0d',border:`1px solid ${T.border}`,padding:'8px 12px',alignItems:'center'}}>
+          {Object.entries(NODE_COLORS).map(([type,c])=>(
+            <div key={type} style={{display:'flex',alignItems:'center',gap:5}}>
+              <div style={{width:10,height:10,background:c.bg,border:`1px solid ${c.border}`}}/>
+              <span style={{fontSize:'10px',color:'#444',textTransform:'capitalize',fontFamily:'IBM Plex Mono, monospace'}}>{type}</span>
+            </div>
+          ))}
+        </div>
+        {/* Zoom controls */}
+        <div style={{position:'absolute',bottom:16,right:16,zIndex:10,display:'flex',gap:4}}>
+          {[{l:'+',a:()=>setZoom(z=>Math.min(2.5,z*1.2))},{l:'−',a:()=>setZoom(z=>Math.max(0.3,z/1.2))},{l:'⌂',a:()=>{setZoom(0.65);setPan({x:16,y:16});}}].map(b=>(
+            <button key={b.l} onClick={b.a} style={{background:'#111',border:`1px solid ${T.borderMid}`,color:'#666',
+              width:30,height:30,cursor:'pointer',fontSize:'14px'}}>
+              {b.l}
+            </button>
+          ))}
+          <div style={{background:'#111',border:`1px solid ${T.borderMid}`,color:'#333',padding:'0 10px',
+            height:30,display:'flex',alignItems:'center',fontSize:'10px',fontFamily:'IBM Plex Mono, monospace'}}>
+            {Math.round(zoom*100)}%
+          </div>
+        </div>
+
+        <svg ref={svgRef} width="100%" height="100%"
+          style={{display:'block',cursor:panning?'grabbing':'grab'}}
+          onMouseDown={onSvgMouseDown} onMouseMove={onMouseMove}
+          onMouseUp={onMouseUp} onMouseLeave={onMouseUp} onWheel={onWheel}>
+          <defs>
+            <marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <path d="M0,0 L0,7 L7,3.5z" fill="#2a2a2a"/>
+            </marker>
+            <pattern id="dots" x="0" y="0" width="40" height="40" patternUnits="userSpaceOnUse">
+              <circle cx="20" cy="20" r="0.8" fill="#1a1a1a"/>
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#dots)" data-bg="1"/>
+
+          <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})`}>
+            {/* Section labels */}
+            {[
+              {x:60,y:65,t:'CHANNELS'},
+              {x:300,y:48,t:'ENTRY MECHANICS'},
+              {x:545,y:85,t:'FUNNEL'},
+              {x:1135,y:188,t:'CLOSE'},
+              {x:300,y:558,t:'PIXEL & RETARGETING'},
+            ].map((l,i)=>(
+              <text key={i} x={l.x} y={l.y} fill="#222" fontSize={9} fontWeight={700}
+                fontFamily="IBM Plex Mono" letterSpacing="0.12em" style={{userSelect:'none'}}>{l.t}</text>
+            ))}
+
+            {/* Edges */}
+            {FUNNEL_EDGES.map((e,i)=>{
+              const path = bezier(e.from,e.to);
+              if (!path) return null;
+              const ec = edgeColor(e);
+              return (
+                <g key={i}>
+                  <path d={path} fill="none" stroke={ec.base} strokeWidth={1.5} markerEnd="url(#arr)"/>
+                  <path d={path} fill="none" stroke={ec.flow} strokeWidth={0.8}
+                    strokeDasharray="5 15" className="edge-flow"
+                    opacity={0.7} style={{animationDelay:`${i*0.12}s`}}/>
+                </g>
+              );
+            })}
+
+            {/* Nodes */}
+            {nodes.map(node=>{
+              const c = NODE_COLORS[node.type];
+              const isSel = node.id===selectedId;
+              return (
+                <g key={node.id} className="node-drag"
+                  onMouseDown={e=>onNodeMouseDown(e,node.id)}
+                  onClick={e=>{e.stopPropagation();setSelectedId(isSel?null:node.id);}}>
+                  <rect x={node.x} y={node.y} width={node.w} height={node.h}
+                    fill={c.bg} stroke={isSel?c.text:c.border} strokeWidth={isSel?1.5:1}/>
+                  <rect x={node.x} y={node.y} width={node.w} height={2} fill={c.border}/>
+                  {isSel && <rect x={node.x-2} y={node.y-2} width={node.w+4} height={node.h+4}
+                    fill="none" stroke={c.text} strokeWidth={0.5} opacity={0.4}/>}
+                  <text x={node.x+10} y={node.y+22} fill={c.text} fontSize={12} fontWeight={600}
+                    fontFamily="Inter" style={{userSelect:'none',pointerEvents:'none'}}>{node.label}</text>
+                  <text x={node.x+10} y={node.y+38} fill="#3a3a3a" fontSize={10}
+                    fontFamily="Inter" style={{userSelect:'none',pointerEvents:'none'}}>{node.sub}</text>
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+      </div>
+
+      {/* Detail Panel */}
+      {selected && (
+        <div style={{width:270,background:'#0d0d0d',borderLeft:`1px solid ${T.border}`,
+          padding:18,flexShrink:0,overflowY:'auto',display:'flex',flexDirection:'column',gap:14}}
+          className="fade-in">
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start'}}>
+            <div>
+              <div style={{fontSize:'9px',color:'#333',letterSpacing:'0.1em',fontFamily:'IBM Plex Mono, monospace',marginBottom:6,textTransform:'uppercase'}}>
+                {selected.type}
+              </div>
+              <div style={{fontSize:'15px',fontWeight:700,color:'#e8e8e8'}}>{selected.label}</div>
+              <div style={{fontSize:'11px',color:'#444',marginTop:3}}>{selected.sub}</div>
+            </div>
+            <button onClick={()=>setSelectedId(null)}
+              style={{background:'none',border:'none',color:'#333',cursor:'pointer',fontSize:'18px',lineHeight:1}}>×</button>
+          </div>
+          <div style={{borderTop:`1px solid ${T.border}`,paddingTop:14}}>
+            <div style={{fontSize:'11px',color:'#444',lineHeight:1.7}}>
+              {selected.id==='ch-email'&&'Primary acquisition. 99,520 DHA-verified professionals. A/B testing 12 variants (3 tiers × 4 mechanics). Runs on dedicated sending domains — never zavis.ai.'}
+              {selected.id==='ch-google'&&'Intent-based. Brand + competitor + problem keyword campaigns. Retargeting from site visitors. Customer Match from DHA email list (20–40k expected match).'}
+              {selected.id==='ch-youtube'&&'Awareness + trust layer. 60–90s video. Customer Match from email openers. Retargeting from pixel. 5-second hook determines everything.'}
+              {selected.id==='ch-linkedin'&&'Highest CPM, highest precision. Job title targeting. Lead Gen Forms skip the landing page entirely. DHA contact list = 57k+ LinkedIn matches.'}
+              {selected.id==='ch-meta'&&'Retargeting only — never cold B2B on Meta. Cheapest retargeting channel. Bottom-of-funnel re-engagement. Custom audience from DHA + site visitors.'}
+              {selected.id==='en-reply'&&'CTA is just "reply to this email." Pure conversation starter. No link, no page. Works best for Tier 2/3 — relationship-driven segments.'}
+              {selected.id==='en-book'&&'Direct Calendly link. Skip the landing page. Works when personalisation is high enough — one click to a time slot. Primary for Tier 1.'}
+              {selected.id==='en-resource'&&'Value-first. Link goes to a free UAE healthcare benchmark report. They download, you capture intent. Then nurture sequence starts.'}
+              {selected.id==='en-landing'&&'Segment-specific landing page. One job: capture email + phone OR book demo. Pixel fires on arrival. Heatmap tracks behaviour.'}
+              {selected.id==='en-leadgen'&&'LinkedIn Lead Gen Form. No landing page required. Pre-filled from LinkedIn profile. High conversion rate on LinkedIn. Used for lead magnet CTA.'}
+              {selected.id==='fn-qual'&&'Lead identified and segmented. Tier assigned. Enters appropriate follow-up track — direct booking or nurture sequence based on intent signals.'}
+              {selected.id==='fn-nurture'&&'14-day email drip. 4 touchpoints + omnichannel ad retargeting running simultaneously. Goal: build enough trust to earn a demo booking.'}
+              {selected.id==='fn-booked'&&'Demo scheduled in Calendly. Pre-demo: confirmation email, 24h reminder, 1h reminder. 1-page prep doc sent night before.'}
+              {selected.id==='fn-done'&&'45-min demo completed. Recorded via Fireflies or Loom. Discovery → demo → Q&A structure. AE scores call quality immediately after.'}
+              {selected.id==='cl-proposal'&&'Sent same day as demo. Tailored to discovery notes. 3 pricing options (good/better/best). 48h validity creates urgency.'}
+              {selected.id==='cl-contract'&&'DocuSign. 3-day follow-up if unsigned. Re-enters soft retargeting during consideration period.'}
+              {selected.id==='cl-onboard'&&'Customer. Removed from ALL retargeting and outreach. Added to converter seed list for lookalike audience building.'}
+              {selected.id==='re-pixel'&&'GTM fires simultaneously to GA4, Google Ads, Meta Pixel, and LinkedIn Insight Tag on every zavis.ai page view. One tag manager, four audiences built.'}
+              {selected.id==='re-pool'&&'Every site visitor is pooled. 30/60/90-day windows. Excludes people who booked a demo (reduces wasted ad spend).'}
+              {selected.id==='re-match'&&'99k DHA emails uploaded to Google, Meta, and LinkedIn. Expected 20–40% match rate = 20k–40k matched profiles per platform. Fuels all retargeting campaigns.'}
+              {selected.id==='re-lal'&&'Platforms build lookalike audiences from Customer Match. Extends reach beyond 99k. Seed with closed deals for highest-signal lookalikes.'}
+            </div>
+          </div>
+          <div style={{borderTop:`1px solid #141414`,paddingTop:12}}>
+            <div style={{fontSize:'9px',color:'#2a2a2a',letterSpacing:'0.1em',fontFamily:'IBM Plex Mono, monospace',marginBottom:8}}>CONNECTS TO</div>
+            {FUNNEL_EDGES.filter(e=>e.from===selected.id).map((e,i)=>{
+              const target = nodes.find(n=>n.id===e.to);
+              return target?(
+                <div key={i} style={{fontSize:'11px',color:'#444',padding:'4px 0',borderBottom:`1px solid #111`,display:'flex',alignItems:'center',gap:8}}>
+                  <span style={{color:'#2a2a2a'}}>→</span>
+                  <span style={{color:NODE_COLORS[target.type]?.text||'#555'}}>{target.label}</span>
+                </div>
+              ):null;
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ─── COLD EMAIL VIEW ──────────────────────────────────────────────────────────
+const ColdEmailView = () => {
+  const [winners, setWinners] = useState({});
+  return (
+    <div style={{padding:24,maxWidth:1200}} className="fade-in">
+      {/* Stats */}
+      <div style={{display:'flex',gap:10,marginBottom:26}}>
+        <Stat label="Total Contacts"   value="99,520"  sub="DHA-verified UAE healthcare professionals" accent={T.green}/>
+        <Stat label="Scraped So Far"   value="57.9%"   sub="57,908 done · 1 error · running" accent={T.gold}/>
+        <Stat label="Sending Domains"  value="TBD"     sub="3–5 needed — never zavis.ai" accent={T.blue}/>
+        <Stat label="Warming Status"   value="NOT STARTED" sub="Gmail accounts needed first" accent={T.red}/>
+        <Stat label="Target Rate"      value="240/day" sub="When live — 6 mailboxes × 40/day" accent={T.purple}/>
+      </div>
+
+      {/* A/B Matrix */}
+      <div style={{marginBottom:26}}>
+        <SectionTitle title="A/B Test Matrix — 12 Variants" sub="200–300 sends per variant minimum before calling a winner. All variants run simultaneously." />
+        <div style={{background:T.card,border:`1px solid ${T.border}`}}>
+          {/* Header row */}
+          <div style={{display:'grid',gridTemplateColumns:'210px repeat(4, 1fr)',borderBottom:`1px solid ${T.border}`,background:'#0d0d0d'}}>
+            <div style={{padding:'10px 14px'}}/>
+            {AB_MECHANICS.map(m=>(
+              <div key={m} style={{padding:'10px 14px',borderLeft:`1px solid ${T.border}`,fontSize:'10px',
+                color:'#333',fontFamily:'IBM Plex Mono, monospace',fontWeight:700,letterSpacing:'0.06em',textAlign:'center'}}>
+                {m.toUpperCase()}
+              </div>
+            ))}
+          </div>
+          {AB_TIERS.map((tier,ti)=>(
+            <div key={ti} style={{borderBottom:ti<2?`1px solid ${T.border}`:'none'}}>
+              <div style={{display:'grid',gridTemplateColumns:'210px repeat(4, 1fr)'}}>
+                <div style={{padding:'14px',borderRight:`1px solid #141414`,display:'flex',flexDirection:'column',gap:6}}>
+                  <div style={{fontSize:'13px',fontWeight:700,color:'#ccc'}}>{tier.tier}</div>
+                  <div style={{fontSize:'10px',color:'#444'}}>{tier.desc}</div>
+                  <button onClick={()=>{
+                    const idx = Math.floor(Math.random()*4);
+                    setWinners(p=>({...p,[tier.tier]:AB_MECHANICS[idx]}));
+                  }} style={{marginTop:4,fontSize:'10px',padding:'4px 10px',background:'transparent',
+                    border:`1px solid ${T.borderMid}`,color:'#444',cursor:'pointer',textAlign:'left',
+                    fontFamily:'IBM Plex Mono, monospace',letterSpacing:'0.04em'}}>
+                    Mark Winner →
+                  </button>
+                </div>
+                {AB_MECHANICS.map((mech,mi)=>{
+                  const isWinner = winners[tier.tier]===mech;
+                  return (
+                    <div key={mi} style={{padding:'14px',borderLeft:`1px solid #141414`,
+                      background:isWinner?'#052e1630':'transparent',
+                      borderTop:isWinner?`1px solid ${T.green}`:'1px solid transparent',
+                      position:'relative'}}>
+                      {isWinner && <div style={{position:'absolute',top:4,right:6,fontSize:'9px',
+                        color:T.green,fontFamily:'IBM Plex Mono, monospace',fontWeight:700}}>★ WINNER</div>}
+                      <StatusBadge status="PLANNED"/>
+                      <div style={{marginTop:10,display:'grid',gridTemplateColumns:'1fr 1fr',gap:6}}>
+                        {[['Sends','0'],['Open Rate','—'],['Reply Rate','—'],['Booked','0']].map(([l,v])=>(
+                          <div key={l}>
+                            <div style={{fontSize:'9px',color:'#2a2a2a',marginBottom:2}}>{l}</div>
+                            <div style={{fontSize:'12px',fontFamily:'IBM Plex Mono, monospace',color:'#3a3a3a',fontWeight:500}}>{v}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div style={{marginTop:6,fontSize:'10px',color:'#2a2a2a',fontFamily:'IBM Plex Mono, monospace'}}>
+          TARGETS — Open rate {'>'} 40% · Reply rate {'>'} 8% · Booking rate {'>'} 3%
+        </div>
+      </div>
+
+      {/* Sequences */}
+      <div style={{marginBottom:26}}>
+        <SectionTitle title="Email Sequences — 3 Variants × 4 Steps = 12 Emails to Write"/>
+        <div style={{display:'flex',flexDirection:'column',gap:10}}>
+          {SEQUENCES.map(seq=>(
+            <div key={seq.id} style={{background:T.card,border:`1px solid ${T.border}`,padding:'14px 16px'}}>
+              <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:12}}>
+                <div style={{fontSize:'11px',fontWeight:700,color:T.green,fontFamily:'IBM Plex Mono, monospace',
+                  border:`1px solid ${T.green}`,padding:'2px 8px'}}>SEQ {seq.id}</div>
+                <div style={{fontSize:'13px',fontWeight:600,color:'#ccc'}}>{seq.name}</div>
+              </div>
+              <div style={{display:'flex',alignItems:'center',gap:0,overflowX:'auto',paddingBottom:4}}>
+                {seq.steps.map((step,si)=>(
+                  <React.Fragment key={si}>
+                    <div style={{background:'#0d0d0d',border:`1px solid ${T.border}`,padding:'10px 14px',
+                      minWidth:148,flexShrink:0}}>
+                      <div style={{fontSize:'9px',color:'#333',fontFamily:'IBM Plex Mono, monospace',marginBottom:5}}>DAY {step.day}</div>
+                      <div style={{fontSize:'12px',fontWeight:600,color:'#888',marginBottom:8}}>{step.type}</div>
+                      <StatusBadge status={step.status}/>
+                      <div style={{fontSize:'10px',color:'#2a2a2a',marginTop:6}}>~{step.words} words</div>
+                    </div>
+                    {si<seq.steps.length-1&&(
+                      <div style={{display:'flex',alignItems:'center',flexShrink:0}}>
+                        <div style={{width:20,height:1,background:'#2a2a2a'}}/>
+                        <div style={{width:0,height:0,borderTop:'4px solid transparent',borderBottom:'4px solid transparent',borderLeft:`5px solid #2a2a2a`}}/>
+                      </div>
+                    )}
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Assets */}
+      <SectionTitle title="Infrastructure & Asset Checklist"/>
+      <div style={{background:T.card,border:`1px solid ${T.border}`}}>
+        <AssetTable assets={EMAIL_ASSETS}/>
+      </div>
+    </div>
+  );
+};
+
+// ─── CHANNEL VIEW ─────────────────────────────────────────────────────────────
+const ChannelView = ({title, icon, color, strategy, campaigns, assets}) => (
+  <div style={{padding:24,maxWidth:1100}} className="fade-in">
+    <div style={{display:'flex',alignItems:'center',gap:16,marginBottom:24,
+      paddingBottom:18,borderBottom:`1px solid ${T.border}`}}>
+      <div style={{width:44,height:44,background:`${color}12`,border:`1px solid ${color}40`,
+        display:'flex',alignItems:'center',justifyContent:'center',
+        fontSize:'16px',fontWeight:800,color,fontFamily:'IBM Plex Mono, monospace'}}>
+        {icon}
+      </div>
+      <div>
+        <h1 style={{fontSize:'20px',fontWeight:700,color:'#e8e8e8'}}>{title}</h1>
+        <p style={{fontSize:'12px',color:'#555',marginTop:4,maxWidth:700,lineHeight:1.5}}>{strategy}</p>
+      </div>
+      <div style={{marginLeft:'auto'}}><StatusBadge status="NEEDED"/></div>
+    </div>
+
+    {campaigns&&(
+      <div style={{marginBottom:24}}>
+        <SectionTitle title="Campaign Structure"/>
+        <div style={{display:'flex',flexDirection:'column',gap:2}}>
+          {campaigns.map((c,i)=>(
+            <div key={i} style={{background:T.card,border:`1px solid ${T.border}`,padding:'12px 16px',
+              display:'flex',alignItems:'center',gap:16}}>
+              <div style={{width:24,height:24,background:'#0d0d0d',border:`1px solid ${T.borderMid}`,
+                display:'flex',alignItems:'center',justifyContent:'center',
+                fontSize:'10px',color:'#333',fontFamily:'IBM Plex Mono, monospace',flexShrink:0}}>
+                {i+1}
+              </div>
+              <div style={{flex:1}}>
+                <div style={{fontSize:'13px',fontWeight:600,color:'#ccc',marginBottom:3}}>{c.name}</div>
+                {c.details&&<div style={{fontSize:'11px',color:'#444'}}>{c.details}</div>}
+              </div>
+              <StatusBadge status={c.status}/>
+            </div>
+          ))}
+        </div>
+      </div>
+    )}
+
+    <SectionTitle title="Assets Required"/>
+    <div style={{background:T.card,border:`1px solid ${T.border}`}}>
+      <AssetTable assets={assets}/>
+    </div>
+  </div>
+);
+
+// ─── ASSETS HUB ──────────────────────────────────────────────────────────────
+const AssetsHub = () => {
+  const [chF, setChF] = useState('ALL');
+  const [stF, setStF] = useState('ALL');
+
+  const channels = ['ALL','Cold Email','Google Ads','YouTube','LinkedIn','Meta Ads'];
+  const statuses = ['ALL','NEEDED','READY TO BUILD','PARTIAL','CONFIRM','BLOCKED'];
+
+  const filtered = ALL_ASSETS.filter(a=>
+    (chF==='ALL'||a.channel===chF) && (stF==='ALL'||a.status===stF)
+  );
+
+  const counts = {
+    total: ALL_ASSETS.length,
+    needed: ALL_ASSETS.filter(a=>a.status==='NEEDED').length,
+    build: ALL_ASSETS.filter(a=>a.status==='READY TO BUILD').length,
+    confirm: ALL_ASSETS.filter(a=>['PARTIAL','CONFIRM'].includes(a.status)).length,
+    blocked: ALL_ASSETS.filter(a=>a.status==='BLOCKED').length,
+  };
+
+  const Pill = ({label, active, onClick}) => (
+    <button onClick={onClick} style={{background:active?'#1a1a1a':'transparent',
+      border:`1px solid ${active?T.borderMid:T.border}`,color:active?'#ccc':'#333',
+      padding:'5px 12px',fontSize:'11px',cursor:'pointer',fontFamily:'IBM Plex Mono, monospace',letterSpacing:'0.03em'}}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div style={{padding:24}} className="fade-in">
+      <div style={{display:'flex',gap:10,marginBottom:22}}>
+        <Stat label="Total Assets"     value={counts.total}   sub="Across 5 channels" accent="#888"/>
+        <Stat label="Needed"           value={counts.needed}  sub="Not started" accent={T.red}/>
+        <Stat label="Ready to Build"   value={counts.build}   sub="Code-ready now" accent={T.blue}/>
+        <Stat label="Confirm/Partial"  value={counts.confirm} sub="Verify status" accent={T.gold}/>
+        <Stat label="Blocked"          value={counts.blocked} sub="Dependency unmet" accent={T.orange}/>
+      </div>
+
+      <div style={{display:'flex',gap:6,marginBottom:14,flexWrap:'wrap',alignItems:'center'}}>
+        {channels.map(c=><Pill key={c} label={c} active={chF===c} onClick={()=>setChF(c)}/>)}
+        <div style={{width:1,height:20,background:T.border,margin:'0 4px'}}/>
+        {statuses.map(s=><Pill key={s} label={s} active={stF===s} onClick={()=>setStF(s)}/>)}
+      </div>
+
+      <div style={{background:T.card,border:`1px solid ${T.border}`}}>
+        <div style={{padding:'8px 14px',borderBottom:`1px solid ${T.border}`,
+          fontSize:'10px',color:'#333',fontFamily:'IBM Plex Mono, monospace'}}>
+          {filtered.length} ASSETS
+        </div>
+        <AssetTable assets={filtered} showChannel={true}/>
+      </div>
+    </div>
+  );
+};
+
+// ─── OMNICHANNEL VIEW ─────────────────────────────────────────────────────────
+const OmnichannelView = () => {
+  const NODES = [
+    {id:'v1',x:40,y:180,w:130,h:46,label:'zavis.ai Visitor',type:'entry'},
+    {id:'gtm',x:240,y:180,w:110,h:46,label:'GTM Fires',type:'funnel'},
+    {id:'ga4',x:430,y:90, w:120,h:46,label:'GA4',type:'channel'},
+    {id:'gp', x:430,y:160,w:120,h:46,label:'Google Ads Pixel',type:'channel'},
+    {id:'mp', x:430,y:230,w:120,h:46,label:'Meta Pixel',type:'channel'},
+    {id:'li', x:430,y:300,w:120,h:46,label:'LinkedIn Insight',type:'channel'},
+    {id:'dha',x:40,y:420,w:140,h:46,label:'DHA Scraper (99k)',type:'retarget'},
+    {id:'csv',x:260,y:420,w:130,h:46,label:'Enriched CSV',type:'retarget'},
+    {id:'cmg',x:470,y:380,w:125,h:46,label:'Google Match',type:'retarget'},
+    {id:'cmm',x:470,y:440,w:125,h:46,label:'Meta Match',type:'retarget'},
+    {id:'cml',x:470,y:500,w:125,h:46,label:'LinkedIn Match',type:'retarget'},
+    {id:'lal',x:680,y:440,w:130,h:46,label:'Lookalikes Built',type:'close'},
+    {id:'utm',x:40,y:600,w:140,h:46,label:'UTM Link Clicked',type:'entry'},
+    {id:'pfe',x:260,y:600,w:120,h:46,label:'Pixel Event',type:'funnel'},
+    {id:'rtp',x:460,y:600,w:130,h:46,label:'Retargeting Pool',type:'retarget'},
+    {id:'ads',x:670,y:600,w:150,h:46,label:'Ads Follow 3 Weeks',type:'channel'},
+  ];
+  const OEDGES = [
+    {f:'v1',t:'gtm'},{f:'gtm',t:'ga4'},{f:'gtm',t:'gp'},{f:'gtm',t:'mp'},{f:'gtm',t:'li'},
+    {f:'dha',t:'csv'},{f:'csv',t:'cmg'},{f:'csv',t:'cmm'},{f:'csv',t:'cml'},
+    {f:'cmg',t:'lal'},{f:'cmm',t:'lal'},{f:'cml',t:'lal'},
+    {f:'utm',t:'pfe'},{f:'pfe',t:'rtp'},{f:'rtp',t:'ads'},
+  ];
+  const ctr = n=>({x:n.x+n.w/2,y:n.y+n.h/2});
+  const bez = (fid,tid) => {
+    const n1=NODES.find(n=>n.id===fid), n2=NODES.find(n=>n.id===tid);
+    if(!n1||!n2)return'';
+    const sx=n1.x+n1.w,sy=ctr(n1).y,tx=n2.x,ty=ctr(n2).y;
+    const dx=Math.abs(tx-sx)*0.4;
+    return `M${sx},${sy} C${sx+dx},${sy} ${tx-dx},${ty} ${tx},${ty}`;
+  };
+  const CH_COLOR = {
+    'Cold Email':'#a78bfa','LinkedIn':'#60a5fa','Google':'#4ade80',
+    'YouTube':'#f87171','Meta':'#f0abfc','All channels':'#666'
+  };
+
+  return (
+    <div style={{padding:24}} className="fade-in">
+      <SectionTitle title="Data & Signal Flow" sub="How every channel feeds every other channel — pixels, customer match, retargeting loops"/>
+
+      <div style={{background:'#0d0d0d',border:`1px solid ${T.border}`,marginBottom:24,overflow:'hidden'}}>
+        <svg width="100%" height="660" viewBox="0 0 860 660" style={{display:'block'}}>
+          <defs>
+            <marker id="a2" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L6,3z" fill="#2a2a2a"/>
+            </marker>
+          </defs>
+          {/* Section bands */}
+          {[{y:60,h:290,color:'#006828',label:'PIXEL FLOW — all visitors tagged simultaneously'},
+            {y:370,h:200,color:'#dc2626',label:'CUSTOMER MATCH FLOW — DHA data → ad platforms'},
+            {y:575,h:95,color:'#7c3aed',label:'SIGNAL FLOW — cold email click → retargeting pool → ads follow'}
+          ].map((b,i)=>(
+            <g key={i}>
+              <rect x={20} y={b.y} width={820} height={b.h} fill={b.color} fillOpacity={0.03}/>
+              <text x={28} y={b.y+14} fill={b.color} fillOpacity={0.4} fontSize={8}
+                fontFamily="IBM Plex Mono" letterSpacing="0.1em" fontWeight={700}>{b.label}</text>
+            </g>
+          ))}
+          {OEDGES.map((e,i)=>{
+            const p=bez(e.f,e.t); if(!p)return null;
+            return (
+              <g key={i}>
+                <path d={p} fill="none" stroke="#2a2a2a" strokeWidth={1} markerEnd="url(#a2)"/>
+                <path d={p} fill="none" stroke="#006828" strokeWidth={0.6}
+                  strokeDasharray="4 12" className="edge-flow" opacity={0.6}
+                  style={{animationDelay:`${i*0.18}s`}}/>
+              </g>
+            );
+          })}
+          {NODES.map(node=>{
+            const c=NODE_COLORS[node.type];
+            return (
+              <g key={node.id}>
+                <rect x={node.x} y={node.y} width={node.w} height={node.h}
+                  fill={c.bg} stroke={c.border} strokeWidth={1}/>
+                <rect x={node.x} y={node.y} width={node.w} height={2} fill={c.border}/>
+                <text x={node.x+9} y={node.y+27} fill={c.text} fontSize={11} fontWeight={500}
+                  fontFamily="Inter" style={{userSelect:'none'}}>{node.label}</text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      {/* Touchpoint sequence */}
+      <SectionTitle title="Omnichannel Touchpoint Sequence" sub="What a typical Tier 1 prospect experiences — Day 0 through Day 15"/>
+      <div style={{background:T.card,border:`1px solid ${T.border}`,marginBottom:22}}>
+        <table style={{width:'100%',borderCollapse:'collapse',fontSize:'12px'}}>
+          <thead>
+            <tr style={{borderBottom:`1px solid ${T.border}`,background:'#0d0d0d'}}>
+              {['DAY','CHANNEL','TOUCHPOINT','GOAL'].map(h=>(
+                <th key={h} style={{textAlign:'left',padding:'9px 14px',color:'#2a2a2a',
+                  fontSize:'10px',letterSpacing:'0.08em',fontFamily:'IBM Plex Mono, monospace',fontWeight:700}}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {TOUCHPOINTS.map((row,i)=>(
+              <tr key={i} style={{borderBottom:`1px solid #111`,background:i%2?'#0c0c0c':'transparent'}}
+                onMouseEnter={e=>e.currentTarget.style.background='#141414'}
+                onMouseLeave={e=>e.currentTarget.style.background=i%2?'#0c0c0c':'transparent'}>
+                <td style={{padding:'10px 14px',fontFamily:'IBM Plex Mono, monospace',color:'#444',fontSize:'14px',fontWeight:700}}>{row.day}</td>
+                <td style={{padding:'10px 14px'}}>
+                  <span style={{fontSize:'10px',padding:'2px 8px',fontFamily:'IBM Plex Mono, monospace',fontWeight:600,
+                    background:'#111',color:CH_COLOR[row.channel]||'#666',border:`1px solid ${T.border}`}}>
+                    {row.channel}
+                  </span>
+                </td>
+                <td style={{padding:'10px 14px',color:'#888',lineHeight:1.4}}>{row.touch}</td>
+                <td style={{padding:'10px 14px',color:'#444',fontSize:'11px'}}>{row.goal}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Conversion signals */}
+      <SectionTitle title="Conversion Signal Logic" sub="How status changes propagate across channels"/>
+      <div style={{display:'flex',flexDirection:'column',gap:3}}>
+        {[
+          {trigger:'DEMO BOOKED',     action:'Remove from cold email queue · reduce retargeting to 1×/week',          color:'#4ade80'},
+          {trigger:'DEMO NO-SHOW',    action:'Re-enter email sequence at Step 2 · increase retargeting frequency',   color:'#fbbf24'},
+          {trigger:'PROPOSAL SENT',   action:'Pause all cold outreach · light brand retargeting only',               color:'#d4a843'},
+          {trigger:'CONTRACT SIGNED', action:'Remove from ALL retargeting · add to converter seed list for lookalikes',color:'#60a5fa'},
+          {trigger:'50+ CONVERTERS',  action:'Upload converter list → build high-signal 1% lookalike on all platforms',color:'#7c3aed'},
+        ].map((row,i)=>(
+          <div key={i} style={{background:T.card,border:`1px solid ${T.border}`,padding:'11px 16px',
+            display:'flex',gap:20,alignItems:'center'}}>
+            <div style={{minWidth:160,fontSize:'10px',fontWeight:700,color:row.color,
+              fontFamily:'IBM Plex Mono, monospace',letterSpacing:'0.06em'}}>{row.trigger}</div>
+            <div style={{width:1,height:20,background:T.border}}/>
+            <div style={{fontSize:'12px',color:'#555'}}>→ {row.action}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// ─── APP ──────────────────────────────────────────────────────────────────────
+const App = () => {
+  const [view, setView] = useState('funnel');
+
+  const VIEWS = {
+    funnel:   <FunnelMap/>,
+    email:    <ColdEmailView/>,
+    google:   <ChannelView title="Google Ads" icon="G" color={T.blue}
+                strategy="Intent-based. Catches active searchers. Brand + competitor + problem keywords. Primary CTA: book demo. Retargeting from site visitors via Customer Match."
+                campaigns={[
+                  {name:'Campaign 1 — Brand Keywords', details:'zavis, zavis.ai, zavis healthcare + branded variants', status:'NEEDED'},
+                  {name:'Campaign 2 — Competitor Keywords', details:'UAE clinic software competitors + alternatives', status:'NEEDED'},
+                  {name:'Campaign 3 — Problem Keywords', details:'patient management software UAE · clinic software Dubai · DHA compliant EMR · appointment booking healthcare UAE', status:'NEEDED'},
+                  {name:'Campaign 4 — Retargeting (RLSA)', details:'All zavis.ai visitors — 30/60/90 day windows · Customer Match segments', status:'PIXEL NEEDED'},
+                ]}
+                assets={GOOGLE_ASSETS}/>,
+    youtube:  <ChannelView title="YouTube Ads" icon="▶" color={T.red}
+                strategy="Awareness + trust layer. 60–90s problem/solution video. Retargeting via Customer Match from DHA email list. 5-second hook determines skip rate."
+                assets={YOUTUBE_ASSETS}/>,
+    linkedin: <ChannelView title="LinkedIn Ads" icon="in" color={T.blue}
+                strategy="Highest CPM, most precise B2B targeting. Job title + seniority + company size. Lead Gen Forms skip the landing page. Contact list from DHA CSV (57k+ matched profiles)."
+                campaigns={[
+                  {name:'Campaign 1 — Thought Leadership', details:'Sponsored Content · Medical Directors, Clinic Owners, Practice Managers UAE', status:'NEEDED'},
+                  {name:'Campaign 2 — Lead Gen Form', details:'"Get the UAE Healthcare Benchmark Report" — no landing page required', status:'NEEDED'},
+                  {name:'Campaign 3 — Contact List Retargeting', details:'Uploaded from DHA enriched CSV · expected 20–40k matched profiles', status:'READY TO BUILD'},
+                  {name:'Campaign 4 — Lookalike from Contact List', details:'Build after contact list match rate confirmed (needs 300+ matches min)', status:'BLOCKED'},
+                ]}
+                assets={LINKEDIN_ASSETS}/>,
+    meta:     <ChannelView title="Meta Ads" icon="f" color={T.purple}
+                strategy="Retargeting only — never cold B2B on Meta. Bottom-of-funnel re-engagement. Cheapest retargeting channel. Show to website visitors + DHA email custom audience."
+                assets={META_ASSETS}/>,
+    assets:   <AssetsHub/>,
+    omni:     <OmnichannelView/>,
+  };
+
+  return (
+    <div style={{display:'flex',height:'100vh',background:T.bg,overflow:'hidden'}}>
+      {/* Sidebar */}
+      <div style={{width:196,background:'#080808',borderRight:`1px solid #141414`,
+        display:'flex',flexDirection:'column',flexShrink:0}}>
+        <div style={{padding:'18px 16px',borderBottom:`1px solid #141414`}}>
+          <div style={{fontSize:'14px',fontWeight:800,color:T.green,letterSpacing:'0.12em',fontFamily:'IBM Plex Mono, monospace'}}>ZAVIS</div>
+          <div style={{fontSize:'9px',color:'#222',letterSpacing:'0.1em',marginTop:2,fontFamily:'IBM Plex Mono, monospace'}}>GROWTH COMMAND CENTER</div>
+        </div>
+        <nav style={{flex:1,paddingTop:8,paddingBottom:8}}>
+          {NAV_ITEMS.map(item=>(
+            <button key={item.id} onClick={()=>setView(item.id)} style={{
+              width:'100%',textAlign:'left',background:view===item.id?'#111':'transparent',
+              border:'none',borderLeft:`2px solid ${view===item.id?T.green:'transparent'}`,
+              padding:'9px 14px',cursor:'pointer',
+              color:view===item.id?'#e8e8e8':'#333',
+              fontSize:'12px',fontWeight:view===item.id?600:400,
+              display:'flex',alignItems:'center',gap:10,
+              transition:'color 0.15s, background 0.15s',
+            }}>
+              <span style={{fontSize:'12px',width:18,textAlign:'center',flexShrink:0,
+                fontFamily:'IBM Plex Mono, monospace',color:view===item.id?T.green:'#2a2a2a'}}>
+                {item.icon}
+              </span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        {/* Scraping progress */}
+        <div style={{padding:'12px 14px',borderTop:`1px solid #141414`}}>
+          <div style={{fontSize:'9px',color:'#2a2a2a',fontFamily:'IBM Plex Mono, monospace',marginBottom:6,letterSpacing:'0.08em'}}>DHA SCRAPING</div>
+          <div style={{background:'#111',height:3,marginBottom:5,overflow:'hidden'}}>
+            <div style={{height:'100%',width:'57.9%',background:T.green,transition:'width 0.3s'}}/>
+          </div>
+          <div style={{display:'flex',justifyContent:'space-between',fontSize:'9px',color:'#222',fontFamily:'IBM Plex Mono, monospace'}}>
+            <span>57,908 done</span>
+            <span>57.9%</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main */}
+      <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
+        {/* Topbar */}
+        <div style={{height:46,background:'#080808',borderBottom:`1px solid #141414`,
+          display:'flex',alignItems:'center',padding:'0 22px',flexShrink:0,gap:14}}>
+          <span style={{fontSize:'11px',fontWeight:700,color:'#2a2a2a',letterSpacing:'0.1em',
+            textTransform:'uppercase',fontFamily:'IBM Plex Mono, monospace'}}>
+            {NAV_ITEMS.find(n=>n.id===view)?.label}
+          </span>
+          <div style={{marginLeft:'auto',display:'flex',alignItems:'center',gap:16}}>
+            <div style={{display:'flex',alignItems:'center',gap:6,fontSize:'11px',color:'#222'}}>
+              <span className="pulse" style={{width:6,height:6,background:T.green,borderRadius:'50%',display:'inline-block'}}/>
+              <span style={{fontFamily:'IBM Plex Mono, monospace',fontSize:'10px'}}>Scraper · PID 3199 · 0.7/s</span>
+            </div>
+            <span style={{fontSize:'10px',color:'#1a1a1a',fontFamily:'IBM Plex Mono, monospace'}}>zavis.ai</span>
+          </div>
+        </div>
+        {/* Content */}
+        <div style={{flex:1,overflowY:'auto',overflowX:'hidden'}}>
+          {VIEWS[view]}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
